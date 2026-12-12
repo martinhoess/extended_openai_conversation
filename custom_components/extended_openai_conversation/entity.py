@@ -136,11 +136,16 @@ def _format_structured_output(
     schema: vol.Schema, llm_api: llm.APIInstance | None
 ) -> dict[str, Any]:
     """Format the schema to be compatible with OpenAI API."""
-    result: dict[str, Any] = convert(
+    # Lokaler Patch (Upstream-Issue #480): ab HA 2026.10 ist task.structure ein probatio-Schema,
+    # voluptuous_openapi.convert liefert dafür _Unsupported. Weg wie in core openai_conversation.
+    import probatio
+
+    result: dict[str, Any] = probatio.to_openapi(
         schema,
         custom_serializer=(
             llm_api.custom_serializer if llm_api else llm.selector_serializer
         ),
+        openapi_version="3.1.0",
     )
 
     _adjust_schema(result)
