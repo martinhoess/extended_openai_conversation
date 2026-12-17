@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import AsyncGenerator
 import json
 import logging
@@ -20,7 +21,7 @@ from voluptuous_openapi import convert
 
 from homeassistant.components import conversation
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.exceptions import TemplateError
+from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers import device_registry as dr, llm, template
 from homeassistant.helpers.entity import Entity
 from homeassistant.util import slugify
@@ -202,6 +203,31 @@ def _convert_content_to_param(
     return messages
 
 
+def _attachment_parts(
+    attachments: list[conversation.Attachment],
+) -> list[dict[str, Any]]:
+    """Read image attachments as image_url parts. Blocking, run in an executor."""
+    parts: list[dict[str, Any]] = []
+    for attachment in attachments:
+        if not attachment.mime_type.startswith("image/"):
+            raise HomeAssistantError(
+                f"Only image attachments are supported, got {attachment.mime_type}"
+            )
+        try:
+            data = base64.b64encode(attachment.path.read_bytes()).decode()
+        except OSError as err:
+            raise HomeAssistantError(
+                f"Unable to read attachment {attachment.path}"
+            ) from err
+        parts.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:{attachment.mime_type};base64,{data}"},
+            }
+        )
+    return parts
+
+
 class ExtendedOpenAIBaseLLMEntity(Entity):
     """Extended OpenAI base entity."""
 
@@ -341,6 +367,18 @@ class ExtendedOpenAIBaseLLMEntity(Entity):
                 tool_kwargs["tool_choice"] = "none"
 
             _LOGGER.info("Prompt for %s: %s", model, json.dumps(messages))
+
+            # Lokaler Patch (Upstream-Issue #451): Bilder an die letzte Nutzernachricht hängen wie core
+            # open_router, nach dem Log, damit sie nicht darin landen.
+            # shortcut: nur im ersten Durchlauf, reicht für AI Tasks (ohne Werkzeuge)
+            last = chat_log.content[-1]
+            if isinstance(last, conversation.UserContent) and last.attachments:
+                messages[-1]["content"] = [
+                    {"type": "text", "text": last.content},
+                    *await self.hass.async_add_executor_job(
+                        _attachment_parts, last.attachments
+                    ),
+                ]
 
             stream = await self._client.chat.completions.create(
                 messages=messages,
