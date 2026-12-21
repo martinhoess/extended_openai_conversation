@@ -4,13 +4,14 @@
 
 ```bash
 uv run --no-project --python 3.14 --with pytest --with pytest-asyncio --with pytest-timeout \
-  --with pytest-homeassistant-custom-component --with openai --with voluptuous-openapi --with PyYAML \
+  --with pytest-homeassistant-custom-component --with "habluetooth<10" --with openai --with voluptuous-openapi --with PyYAML \
   --with hassil --with home-assistant-intents --with gazetteer-matcher --with bs4 --with xmltodict \
   --with PyTurboJPEG python -m pytest tests -q -p no:cacheprovider --timeout=60
 uvx ruff check custom_components/
 ```
 
-Erwartet: alle Tests grün. `ruff` meldet seit dem Upstream-Stand einen F401 in `entity.py` (`voluptuous_openapi.convert`),
+Erwartet: alle Tests grün. `habluetooth<10` ist gepinnt, weil 10.x `habluetooth.util.recover_adapter` entfernt hat und die
+HA-Testumgebung (pytest-homeassistant-custom-component 0.13.375) sonst alle Tests mit Fehlern abbricht (21.12.2026). `ruff` meldet seit dem Upstream-Stand einen F401 in `entity.py` (`voluptuous_openapi.convert`),
 der zählt nicht als Befund.
 
 ## Ausrollen

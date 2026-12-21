@@ -270,6 +270,19 @@ DEFAULT_MODEL_CONFIG = {
 # Each entry: {"pattern": regex_string, "config": config_dict}
 # Patterns are matched in order; first match wins
 MODEL_CONFIG_PATTERNS = [
+    # Claude (Anthropic, auch über die OpenAI-kompatible Schnittstelle) lehnt top_p und temperature ab:
+    # Sonnet 5.5 antwortet mit 400 „`top_p` is deprecated for this model“ (Upstream-Issue #428).
+    {
+        "pattern": r"^claude-",
+        "config": {
+            "supports_top_p": False,
+            "supports_temperature": False,
+            "supports_max_tokens": True,
+            "supports_max_completion_tokens": False,
+            "supports_reasoning_effort": False,
+            "supports_service_tier": False,
+        },
+    },
     # Reasoning models (o1, o3, o4, gpt-5, etc.)
     {
         "pattern": r"^o[1-4]|^gpt-5",
