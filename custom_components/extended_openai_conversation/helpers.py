@@ -9,6 +9,10 @@ from typing import Any
 
 from openai import AsyncAzureOpenAI, AsyncClient, AsyncOpenAI
 
+# openai resolves this name lazily on the first request, which is a blocking import inside the event loop.
+# Home Assistant loads integrations in an executor, so importing it here moves the work there.
+from openai.resources.chat import AsyncChat  # noqa: F401
+
 from homeassistant.components import conversation
 from homeassistant.components.homeassistant.exposed_entities import async_should_expose
 from homeassistant.core import HomeAssistant
