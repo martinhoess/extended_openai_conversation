@@ -66,7 +66,8 @@ def get_exposed_entities(hass: HomeAssistant) -> list[dict[str, Any]]:
 
         aliases: list[str] = []
         if entity and entity.aliases:
-            aliases = [str(a) for a in entity.aliases]
+            # HA stores a ComputedNameType placeholder for the entity name, which is no alias.
+            aliases = [a for a in entity.aliases if isinstance(a, str)]
 
         exposed_entities.append(
             {
