@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 from pathlib import Path
 from typing import Any, Literal
 
+from hassil.recognize import RecognizeResult
 from openai import OpenAIError
 import yaml
 
-from homeassistant.components import conversation
+from homeassistant.components import conversation, media_player
 from homeassistant.components.conversation import (
     ChatLog,
     ConversationEntity,
@@ -24,9 +26,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import intent, llm, template
 from homeassistant.helpers.chat_session import async_get_chat_session
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import ExtendedOpenAIConfigEntry
 from .const import (
+    CONF_FOLLOW_UP_DEVICES,
     CONF_FUNCTION_TOOLS,
     CONF_PROMPT,
     CONF_SKILLS,
@@ -35,6 +39,8 @@ from .const import (
     DEFAULT_WORKING_DIRECTORY,
     DOMAIN,
     EVENT_CONVERSATION_FINISHED,
+    FOLLOW_UP_MAX_GAP,
+    FOLLOW_UP_MAX_IN_A_ROW,
 )
 from .entity import ExtendedOpenAIBaseLLMEntity
 from .exceptions import FunctionLoadFailed, FunctionNotFound, InvalidFunction
@@ -61,6 +67,14 @@ async def async_setup_entry(
         )
 
 
+def _is_left_to_llm(result: RecognizeResult) -> bool:
+    """Return if the Assist pipeline leaves this intent to an agent with home control."""
+    return result.intent.name in (
+        intent.INTENT_GET_STATE,
+        media_player.INTENT_MEDIA_SEARCH_AND_PLAY,
+    )
+
+
 class ExtendedOpenAIAgentEntity(
     ConversationEntity,
     conversation.AbstractConversationAgent,
@@ -71,6 +85,12 @@ class ExtendedOpenAIAgentEntity(
     _attr_supports_streaming = True
     _attr_supported_features = ConversationEntityFeature.CONTROL
     skill_manager: SkillManager
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Initialize the agent."""
+        super().__init__(*args, **kwargs)
+        # Per device that listens again: conversation, follow-ups in a row, time of reply
+        self._listening: dict[str, tuple[str, int, datetime]] = {}
 
     @property
     def supported_languages(self) -> list[str] | Literal["*"]:
@@ -112,6 +132,50 @@ class ExtendedOpenAIAgentEntity(
             return await self._async_handle_message(user_input, chat_log)
 
     async def _async_handle_message(
+        self,
+        user_input: ConversationInput,
+        chat_log: ChatLog,
+    ) -> ConversationResult:
+        """Answer, and keep listening on the devices chosen for it."""
+        device_id = user_input.device_id
+        if device_id is None or device_id not in self.subentry.data.get(
+            CONF_FOLLOW_UP_DEVICES, []
+        ):
+            return await self._async_call_api(user_input, chat_log)
+
+        in_a_row = 0
+        result = None
+        conversation_id, count, replied = self._listening.pop(
+            device_id, (None, 0, dt_util.utcnow())
+        )
+        if conversation_id == chat_log.conversation_id:
+            # The wake word right after a reply counts too, it cannot be told apart
+            if dt_util.utcnow() - replied < FOLLOW_UP_MAX_GAP:
+                in_a_row = count + 1
+            # The pipeline skipped this, for as long as the conversation lasts
+            result = await self._async_handle_locally(user_input, chat_log)
+        if result is None:
+            result = await self._async_call_api(user_input, chat_log)
+
+        response = result.response
+        result.continue_conversation = (
+            in_a_row < FOLLOW_UP_MAX_IN_A_ROW
+            and response.error_code is None
+            and bool(response.speech.get("plain", {}).get("speech"))
+            and (
+                response.intent is None
+                or response.intent.intent_type != intent.INTENT_NEVERMIND
+            )
+        )
+        if result.continue_conversation:
+            self._listening[device_id] = (
+                chat_log.conversation_id,
+                in_a_row,
+                dt_util.utcnow(),
+            )
+        return result
+
+    async def _async_call_api(
         self,
         user_input: ConversationInput,
         chat_log: ChatLog,
@@ -188,6 +252,37 @@ class ExtendedOpenAIAgentEntity(
             response=intent_response,
             conversation_id=chat_log.conversation_id,
             continue_conversation=chat_log.continue_conversation,
+        )
+
+    async def _async_handle_locally(
+        self, user_input: ConversationInput, chat_log: ChatLog
+    ) -> ConversationResult | None:
+        """Try sentence triggers and local intents, like the Assist pipeline does.
+
+        The pipeline hands a continued conversation straight to the agent that asked for
+        it. Without this, timers and other local sentences would not work in a follow-up.
+        """
+        if (
+            speech := await conversation.async_handle_sentence_triggers(
+                self.hass, user_input, chat_log
+            )
+        ) is not None:
+            response = intent.IntentResponse(language=user_input.language)
+            response.async_set_speech(speech)
+        elif local := await conversation.async_handle_intents(
+            self.hass, user_input, chat_log, intent_filter=_is_left_to_llm
+        ):
+            response = local
+            speech = response.speech.get("plain", {}).get("speech", "")
+        else:
+            return None
+
+        chat_log.async_add_assistant_content_without_tools(
+            conversation.AssistantContent(agent_id=self.entity_id, content=speech)
+        )
+        return ConversationResult(
+            response=response,
+            conversation_id=chat_log.conversation_id,
         )
 
     def _build_system_prompt(

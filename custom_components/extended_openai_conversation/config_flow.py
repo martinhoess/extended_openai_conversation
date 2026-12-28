@@ -23,6 +23,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    DeviceSelector,
+    DeviceSelectorConfig,
+    EntityFilterSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     SelectOptionDict,
@@ -42,6 +45,7 @@ from .const import (
     CONF_CONTEXT_THRESHOLD,
     CONF_CONTEXT_TRUNCATE_STRATEGY,
     CONF_EXTRA_BODY,
+    CONF_FOLLOW_UP_DEVICES,
     CONF_FUNCTION_TOOLS,
     CONF_MAX_FUNCTION_CALLS_PER_CONVERSATION,
     CONF_MAX_TOKENS,
@@ -471,6 +475,12 @@ class ExtendedOpenAISubentryFlowHandler(ConfigSubentryFlow):
                         for strategy in CONTEXT_TRUNCATE_STRATEGIES
                     ],
                     mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(CONF_FOLLOW_UP_DEVICES): DeviceSelector(
+                DeviceSelectorConfig(
+                    entity=EntityFilterSelectorConfig(domain="assist_satellite"),
+                    multiple=True,
                 )
             ),
             vol.Optional(

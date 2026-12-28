@@ -19,3 +19,5 @@ der zählt nicht als Befund.
 Home Assistant installiert die Integration über den Marketplace aus dem Branch `mh` (ohne Releases, Stand = Commit).
 Nach dem Push: Update im Marketplace auf den neuen Commit, dann Neustart von Home Assistant, nur nach Zustimmung.
 Belegen: installierte Version im Marketplace = Commit-Hash, ein `ai_task.generate_data`-Aufruf antwortet.
+Bei Änderungen am Weitersprechen (`follow_up_devices`): ein Gespräch am Gerät, danach zeigen die Pipeline-Läufe eine Anfrage wenige
+Sekunden nach einer Antwort ohne Fragezeichen.

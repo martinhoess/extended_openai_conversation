@@ -1,5 +1,7 @@
 """Constants for the Extended OpenAI Conversation integration."""
 
+from datetime import timedelta
+
 DOMAIN = "extended_openai_conversation"
 DEFAULT_NAME = "Extended OpenAI Conversation"
 DEFAULT_CONVERSATION_NAME = "Extended OpenAI Conversation"
@@ -234,6 +236,13 @@ DEFAULT_CONTEXT_THRESHOLD = 40000
 CONTEXT_TRUNCATE_STRATEGIES = [{"key": "clear", "label": "Clear All Messages"}]
 CONF_CONTEXT_TRUNCATE_STRATEGY = "context_truncate_strategy"
 DEFAULT_CONTEXT_TRUNCATE_STRATEGY = CONTEXT_TRUNCATE_STRATEGIES[0]["key"]
+
+# Devices that keep listening after every reply, not only after a question
+CONF_FOLLOW_UP_DEVICES = "follow_up_devices"
+# With a TV or people talking, the room would keep the conversation going forever
+FOLLOW_UP_MAX_IN_A_ROW = 5
+# Longest a follow-up can come after its reply: the reply itself plus 15 s of listening
+FOLLOW_UP_MAX_GAP = timedelta(minutes=1)
 
 # Service Tier options (for GPT-5 models)
 CONF_SERVICE_TIER = "service_tier"
